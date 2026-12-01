@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
 import { ticketApi } from '@/lib/api';
 import { buildReceiptHTML, capitalize, longDate, formatDrawTime, formatEmision } from '@/lib/ticket-print';
-import { dispatchPrint, getPrintMethod } from '@/lib/escpos';
+import { dispatchPrint, getPrintMethod, getPaperWidth } from '@/lib/escpos';
 import { PrinterSelect } from '@/components/ui/printer-select';
 import { Printer, Download, Ticket as TicketIcon, Search, Loader2 } from 'lucide-react';
 
@@ -84,7 +84,7 @@ export function TicketPrint() {
   const handlePrint = async () => {
     if (!ticket) return;
     try {
-      const msg = await dispatchPrint([toReceipt(ticket)], getPrintMethod());
+      const msg = await dispatchPrint([toReceipt(ticket)], getPrintMethod(), getPaperWidth());
       toast({ title: 'Imprimiendo', description: msg || 'Ticket enviado a la impresora', variant: 'default' });
     } catch (error) {
       toast({
@@ -97,7 +97,7 @@ export function TicketPrint() {
 
   const handleDownload = () => {
     if (!ticket) return;
-    const html = buildReceiptHTML([toReceipt(ticket)]);
+    const html = buildReceiptHTML([toReceipt(ticket)], getPaperWidth());
     const blob = new Blob([html], { type: 'text/html' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

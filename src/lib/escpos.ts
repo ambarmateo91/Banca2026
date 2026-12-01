@@ -1,23 +1,87 @@
-// Driver ESC/POS directo por WebUSB / WebBluetooth.
-// Requiere contexto seguro: HTTPS o localhost.
+// Impresión de tickets: diálogo del sistema, ESC/POS por WebUSB/WebBluetooth
+// o impresora interna SUNMI a través del puente nativo Android.
+// Requiere contexto seguro (HTTPS o localhost) para USB/Bluetooth.
 
-export type PrintMethod = 'system' | 'usb' | 'bluetooth';
+import type { PaperWidth } from './print-types';
 
-const STORAGE_KEY = 'print-method';
+export type { PaperWidth } from './print-types';
+export type PrintMethod = 'system' | 'usb' | 'bluetooth' | 'sunmi';
+
+const METHOD_KEY = 'print-method';
+const PAPER_WIDTH_KEY = 'paper-width';
+
+interface SunmiBridge {
+  isAvailable?: () => string | boolean;
+  getPrinterModel?: () => string;
+  printBase64?: (base64: string, requestId: string) => void;
+}
+
+declare global {
+  interface Window {
+    SunmiPrinter?: SunmiBridge;
+    __sunmiPrintResult?: (requestId: string, success: boolean, message: string) => void;
+  }
+}
+
+function getSunmiBridge(): SunmiBridge | null {
+  if (typeof window === 'undefined') return null;
+  const bridge = window.SunmiPrinter;
+  return bridge && typeof bridge.printBase64 === 'function' ? bridge : null;
+}
+
+/** true cuando la app corre dentro del WebView Android con el puente SUNMI. */
+export function isSunmiAvailable(): boolean {
+  const bridge = getSunmiBridge();
+  if (!bridge) return false;
+  try {
+    const value = bridge.isAvailable?.();
+    return value === true || value === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function getSunmiModel(): string {
+  try {
+    return getSunmiBridge()?.getPrinterModel?.() || 'SUNMI';
+  } catch {
+    return 'SUNMI';
+  }
+}
 
 export function getPrintMethod(): PrintMethod {
   try {
-    const v = localStorage.getItem(STORAGE_KEY);
+    const v = localStorage.getItem(METHOD_KEY);
     if (v === 'usb' || v === 'bluetooth' || v === 'system') return v;
+    if (v === 'sunmi') return isSunmiAvailable() ? 'sunmi' : 'system';
   } catch {
     // ignore
   }
-  return 'system';
+  return isSunmiAvailable() ? 'sunmi' : 'system';
 }
 
 export function setPrintMethod(method: PrintMethod): void {
   try {
-    localStorage.setItem(STORAGE_KEY, method);
+    localStorage.setItem(METHOD_KEY, method);
+  } catch {
+    // ignore
+  }
+}
+
+export function getPaperWidth(): PaperWidth {
+  try {
+    const v = localStorage.getItem(PAPER_WIDTH_KEY);
+    if (v === '58') return 58;
+    if (v === '80') return 80;
+  } catch {
+    // ignore
+  }
+  return isSunmiAvailable() ? 58 : 80;
+}
+
+export function setPaperWidth(width: PaperWidth): void {
+  try {
+    localStorage.setItem(PAPER_WIDTH_KEY, String(width));
   } catch {
     // ignore
   }
@@ -66,17 +130,27 @@ function line(text = ''): Uint8Array {
   return concat(encodeText(text), LF);
 }
 
+/** Columnas útiles según el ancho de papel (58 mm = 32, 80 mm = 42). */
+const PAPER_COLUMNS: Record<PaperWidth, number> = { 58: 32, 80: 42 };
+
+function columnsFor(paperWidth: PaperWidth): number {
+  return PAPER_COLUMNS[paperWidth] ?? PAPER_COLUMNS[80];
+}
+
 function dashes(width = 42): Uint8Array {
   return line('-'.repeat(width));
 }
 
-/** Fila etiqueta-izquierda / valor-derecha en 42 columnas. */
+/** Fila etiqueta-izquierda / valor-derecha; si no cabe, el valor va en la línea siguiente. */
 function row(label: string, value: string, width = 42): Uint8Array {
   const clean = (s: string) => s.replace(/[\r\n]+/g, ' ');
   const l = clean(label);
   const v = clean(value);
-  const spaces = Math.max(1, width - l.length - v.length);
-  return line(l + ' '.repeat(spaces) + v);
+  const spaces = width - l.length - v.length;
+  if (spaces >= 1) return line(l + ' '.repeat(spaces) + v);
+  // No cabe en una línea: etiqueta arriba y valor alineado a la derecha abajo.
+  const pad = Math.max(0, width - v.length);
+  return concat(line(l), line(' '.repeat(pad) + v));
 }
 
 export interface EscPosTicket {
@@ -136,7 +210,8 @@ function formatEmision(iso?: string): string {
   }
 }
 
-export function buildEscPosReceipt(items: EscPosTicket[]): Uint8Array {
+export function buildEscPosReceipt(items: EscPosTicket[], paperWidth: PaperWidth = 80): Uint8Array {
+  const width = columnsFor(paperWidth);
   const chunks: Uint8Array[] = [INIT, CODEPAGE_LATIN1];
   for (const t of items) {
     const playLabel = t.playType ? capitalize(t.playType) : '';
@@ -147,12 +222,12 @@ export function buildEscPosReceipt(items: EscPosTicket[]): Uint8Array {
       SIZE_NORMAL,
       line(`LOTERIA - ${t.lotteryName}`),
       BOLD_OFF,
-      dashes(),
+      dashes(width),
       ALIGN_LEFT,
-      row('Ticket:', t.ticketNumber),
-      row('Loteria:', t.lotteryName),
-      row('Tipo:', playLabel),
-      dashes(),
+      row('Ticket:', t.ticketNumber, width),
+      row('Loteria:', t.lotteryName, width),
+      row('Tipo:', playLabel, width),
+      dashes(width),
       line('Numeros:'),
       ALIGN_CENTER,
       BOLD_ON,
@@ -161,13 +236,13 @@ export function buildEscPosReceipt(items: EscPosTicket[]): Uint8Array {
       SIZE_NORMAL,
       BOLD_OFF,
       ALIGN_LEFT,
-      dashes()
+      dashes(width)
     );
     // Monto a la derecha en negrita
     const amountStr = `RD$${Number(t.amount || 0).toFixed(2)}`;
     chunks.push(ALIGN_RIGHT, BOLD_ON, line(`Monto:  ${amountStr}`), BOLD_OFF, ALIGN_LEFT);
     chunks.push(
-      line('------------------------------------------'),
+      dashes(width),
       ALIGN_CENTER,
       BOLD_ON,
       line('Valido para:'),
@@ -176,10 +251,10 @@ export function buildEscPosReceipt(items: EscPosTicket[]): Uint8Array {
       BOLD_ON,
       line(drawTime ? `${t.lotteryName} - ${drawTime}` : t.lotteryName),
       BOLD_OFF,
-      dashes(),
+      dashes(width),
       line('Fecha emision:'),
       line(formatEmision(t.soldAt)),
-      line('------------------------------------------'),
+      dashes(width),
       BOLD_ON,
       line('Revise su Ticket'),
       line('BUENA SUERTE!'),
@@ -309,17 +384,89 @@ export function isBluetoothConnected(): boolean {
   return btRefs !== null;
 }
 
+// ---------- Transporte SUNMI (impresora interna Android) ----------
+
+const SUNMI_TIMEOUT_MS = 20000;
+
+interface SunmiPending {
+  resolve: (message: string) => void;
+  reject: (error: Error) => void;
+  timer: number;
+}
+
+const sunmiPending = new Map<string, SunmiPending>();
+
+if (typeof window !== 'undefined' && typeof window.__sunmiPrintResult !== 'function') {
+  window.__sunmiPrintResult = (requestId: string, success: boolean, message: string) => {
+    const pending = sunmiPending.get(requestId);
+    if (!pending) return;
+    sunmiPending.delete(requestId);
+    window.clearTimeout(pending.timer);
+    if (success) {
+      pending.resolve(message || 'Ticket enviado a la impresora SUNMI');
+    } else {
+      pending.reject(new Error(message || 'La impresora SUNMI devolvió un error'));
+    }
+  };
+}
+
+function toBase64(data: Uint8Array): string {
+  let binary = '';
+  const CHUNK = 0x8000;
+  for (let i = 0; i < data.length; i += CHUNK) {
+    binary += String.fromCharCode(...Array.from(data.subarray(i, i + CHUNK)));
+  }
+  return btoa(binary);
+}
+
+/** Envía el ticket a la impresora interna del SUNMI a través del puente nativo. */
+export function printSunmi(items: EscPosTicket[], paperWidth: PaperWidth = 58): Promise<string> {
+  const bridge = getSunmiBridge();
+  if (!bridge) {
+    return Promise.reject(
+      new Error('Impresora SUNMI no disponible: abre la app Android en el terminal V1s')
+    );
+  }
+  const data = buildEscPosReceipt(items, paperWidth);
+  const base64 = toBase64(data);
+  const requestId = `sunmi-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  return new Promise<string>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      sunmiPending.delete(requestId);
+      reject(new Error('La impresora SUNMI no respondió (tiempo agotado)'));
+    }, SUNMI_TIMEOUT_MS);
+
+    sunmiPending.set(requestId, { resolve, reject, timer });
+
+    try {
+      bridge.printBase64?.(base64, requestId);
+    } catch (error) {
+      window.clearTimeout(timer);
+      sunmiPending.delete(requestId);
+      reject(error instanceof Error ? error : new Error('No se pudo enviar a la impresora SUNMI'));
+    }
+  });
+}
+
 // ---------- API principal ----------
 
 export function isSecureContextOk(): boolean {
   return typeof window !== 'undefined' && window.isSecureContext;
 }
 
-export async function printEscPos(items: EscPosTicket[], method: PrintMethod): Promise<string> {
+export async function printEscPos(
+  items: EscPosTicket[],
+  method: PrintMethod,
+  paperWidth: PaperWidth = getPaperWidth()
+): Promise<string> {
+  if (method === 'sunmi') {
+    return printSunmi(items, paperWidth);
+  }
   if (!isSecureContextOk()) {
     throw new Error('USB/Bluetooth requieren HTTPS o localhost');
   }
-  const data = buildEscPosReceipt(items);
+  const data = buildEscPosReceipt(items, paperWidth);
   if (method === 'usb') {
     if (!isUSBConnected()) await connectUSB();
     await writeUSB(data);
@@ -333,12 +480,16 @@ export async function printEscPos(items: EscPosTicket[], method: PrintMethod): P
   throw new Error('Método de impresión no válido');
 }
 
-/** Envía a imprimir según el método: sistema (diálogo) o ESC/POS directo. */
-export async function dispatchPrint(items: EscPosTicket[], method: PrintMethod): Promise<string | null> {
+/** Envía a imprimir según el método: sistema (diálogo), ESC/POS directo o SUNMI. */
+export async function dispatchPrint(
+  items: EscPosTicket[],
+  method: PrintMethod = getPrintMethod(),
+  paperWidth: PaperWidth = getPaperWidth()
+): Promise<string | null> {
   if (method === 'system') {
     const { autoPrintTickets } = await import('./ticket-print');
-    autoPrintTickets(items);
+    autoPrintTickets(items, paperWidth);
     return null;
   }
-  return printEscPos(items, method);
+  return printEscPos(items, method, paperWidth);
 }

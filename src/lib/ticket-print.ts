@@ -1,3 +1,5 @@
+import type { PaperWidth } from './print-types';
+
 export interface ReceiptTicket {
   ticketNumber: string;
   lotteryName: string;
@@ -63,7 +65,16 @@ export function formatEmision(iso?: string): string {
   }
 }
 
-export function buildReceiptHTML(items: ReceiptTicket[]): string {
+export function buildReceiptHTML(items: ReceiptTicket[], paperWidth: PaperWidth = 80): string {
+  const is58 = paperWidth === 58;
+  const bodyWidth = is58 ? '54mm' : '76mm';
+  const baseFont = is58 ? '11px' : '12px';
+  const titleFont = is58 ? '14px' : '16px';
+  const amountFont = is58 ? '12px' : '14px';
+  const numbersFont = is58 ? '20px' : '24px';
+  const numbersPad = is58 ? '1.5mm 4mm' : '2mm 6mm';
+  const boxPad = is58 ? '2mm' : '3mm';
+
   const tickets = items
     .map((t) => {
       const playLabel = t.playType ? capitalize(t.playType) : '';
@@ -101,27 +112,27 @@ export function buildReceiptHTML(items: ReceiptTicket[]): string {
 <head>
 <meta charset="utf-8" />
 <style>
-  @page { size: 80mm auto; margin: 0; }
+  @page { size: ${paperWidth}mm auto; margin: 0; }
   * { box-sizing: border-box; }
-  body { width: 76mm; margin: 0 auto; padding: 3mm 2mm; font-family: 'Courier New', monospace; font-size: 12px; color: #000; background: #fff; }
+  body { width: ${bodyWidth}; margin: 0 auto; padding: 3mm 2mm; font-family: 'Courier New', monospace; font-size: ${baseFont}; color: #000; background: #fff; }
   .ticket { page-break-after: always; padding-bottom: 5mm; }
   .ticket:last-child { page-break-after: auto; }
-  .box { border: 2px solid #000; padding: 3mm; }
-  .title { text-align: center; font-size: 16px; font-weight: bold; letter-spacing: 2px; margin-bottom: 2mm; }
+  .box { border: 2px solid #000; padding: ${boxPad}; }
+  .title { text-align: center; font-size: ${titleFont}; font-weight: bold; letter-spacing: 2px; margin-bottom: 2mm; }
   .dash { border-top: 1px dashed #000; margin: 2mm 0; }
   .solid { border-top: 2px solid #000; margin: 2mm 0; }
   .row { display: flex; justify-content: space-between; margin: 1mm 0; }
-  .row.amount { font-size: 14px; font-weight: bold; justify-content: space-between; }
+  .row.amount { font-size: ${amountFont}; font-weight: bold; justify-content: space-between; }
   .row.amount span:last-child { text-align: right; }
   .numbers { text-align: center; margin: 2mm 0; }
-  .numbers span { display: inline-block; background: #000; color: #fff; font-size: 24px; font-weight: bold; padding: 2mm 6mm; letter-spacing: 2px; }
-  .valid { text-align: center; font-weight: bold; font-size: 14px; }
+  .numbers span { display: inline-block; background: #000; color: #fff; font-size: ${numbersFont}; font-weight: bold; padding: ${numbersPad}; letter-spacing: 2px; }
+  .valid { text-align: center; font-weight: bold; font-size: ${amountFont}; }
   .valid-date, .valid-line { text-align: center; margin: 1mm 0; }
-  .valid-line { font-weight: bold; font-size: 13px; }
+  .valid-line { font-weight: bold; font-size: ${is58 ? '12px' : '13px'}; }
   .emision-label, .emision { text-align: center; }
   .emision { margin-bottom: 1mm; }
-  .luck { text-align: center; font-weight: bold; font-size: 13px; line-height: 1.6; }
-  .foot { text-align: center; letter-spacing: 2px; margin-top: 2mm; font-size: 12px; }
+  .luck { text-align: center; font-weight: bold; font-size: ${is58 ? '12px' : '13px'}; line-height: 1.6; }
+  .foot { text-align: center; letter-spacing: 2px; margin-top: 2mm; font-size: ${baseFont}; }
 </style>
 </head>
 <body>${tickets}</body>
@@ -159,7 +170,7 @@ export function printHTMLDocument(html: string): void {
   }, 300);
 }
 
-export function autoPrintTickets(items: ReceiptTicket[]): void {
+export function autoPrintTickets(items: ReceiptTicket[], paperWidth: PaperWidth = 80): void {
   if (items.length === 0) return;
-  printHTMLDocument(buildReceiptHTML(items));
+  printHTMLDocument(buildReceiptHTML(items, paperWidth));
 }
