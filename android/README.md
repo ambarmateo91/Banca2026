@@ -60,6 +60,44 @@ Instalación manual:
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
+## Compilar release (para entregar)
+
+El APK de release va firmado con un keystore propio, no es depurable y no
+incluye los avisos ni la autoprueba de diagnóstico.
+
+1. Crea el keystore una sola vez (guárdalo fuera de Git):
+
+```powershell
+keytool -genkeypair -v -keystore bancalottery-release.jks `
+  -alias bancalottery -keyalg RSA -keysize 2048 -validity 10000
+```
+
+2. Crea `android/keystore.properties` (está en `.gitignore`):
+
+```properties
+storeFile=bancalottery-release.jks
+storePassword=TU_CONTRASENA
+keyAlias=bancalottery
+keyPassword=TU_CONTRASENA
+```
+
+3. Compila:
+
+```powershell
+cd android
+.\gradlew.bat assembleRelease
+```
+
+El APK queda en `android/app/build/outputs/apk/release/app-release.apk`.
+
+El release tiene una firma distinta al debug, así que para instalarlo en un
+terminal que ya tiene el debug hay que desinstalarlo primero:
+
+```powershell
+adb uninstall com.bancalottery.app
+adb install -r BancaLottery-SUNMI-release.apk
+```
+
 ## Cambiar la URL del frontend
 
 En `android/app/build.gradle`:
@@ -83,12 +121,49 @@ mantienen los métodos actuales (Sistema, USB, Bluetooth).
 
 ## Notas técnicas
 
+- `minSdk` es **23 (Android 6.0)** porque el V1s-G reporta SDK 23. Si se sube,
+  la instalación falla con `INSTALL_FAILED_OLDER_SDK`.
 - El orden de los métodos en `IWoyouService.aidl` es crítico: define los
   transaction codes del Binder. **No reordenar** sin actualizar el SDK.
 - El ticket ESC/POS usa 32 columnas para 58 mm y 42 para 80 mm.
 - `sendRAWData` recibe los bytes ESC/POS ya armados por el frontend.
 - Si el servicio SUNMI no está enlazado al imprimir, el trabajo queda en cola y
   se envía al conectar.
+- El puente elimina el comando de corte (`GS V`) porque el V1s no tiene
+  cuchilla, y avanza papel con `lineWrap(4)` al terminar.
+- El V1s **no soporta** `ESC t` (Windows-1252/CP850): devuelve
+  `code=-2 "encoding is not support"`. Por eso el ticket se envía en **UTF-8**
+  con `FS &` + `FS C 0xFF` (`0x1C 0x26 0x1C 0x43 0xFF`).
+- Si llega un ticket del frontend antiguo (`ESC t 16` + texto Latin-1), el
+  puente quita ese comando y convierte el texto a UTF-8 antes de imprimir.
+
+## Diagnóstico por USB
+
+Con el V1s conectado y la depuración USB activada:
+
+```powershell
+# Instalar
+adb install -r BancaLottery-SUNMI.apk
+
+# Abrir la app normalmente
+adb shell am start -n com.bancalottery.app/.MainActivity
+
+# Prueba de impresión (solo build debug): imprime un ticket corto
+adb shell am start -n com.bancalottery.app/.MainActivity --es sunmiTest 1
+
+# Ver el resultado del puente
+adb logcat -s SunmiPrinterBridge:V
+```
+
+En una prueba correcta el Logcat muestra:
+
+```
+printBase64 request=selftest base64Len=...
+Servicio SUNMI conectado, modelo=POS-V1S
+sendRaw request=selftest bytes=...
+onRunResult request=selftest success=true
+lineWrap(4) enviado
+```
 
 ## Compatibilidad del WebView
 
