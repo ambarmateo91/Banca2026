@@ -104,7 +104,7 @@ function concat(...parts: Uint8Array[]): Uint8Array {
 }
 
 /** Codifica a Latin-1 (cubre ñ, tildes, ¡, ¿). */
-function encodeText(text: string): Uint8Array {
+function encodeLatin1(text: string): Uint8Array {
   const out = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
@@ -113,8 +113,18 @@ function encodeText(text: string): Uint8Array {
   return out;
 }
 
+/** Codifica a UTF-8; necesario para la impresora interna del SUNMI V1s. */
+function encodeUtf8(text: string): Uint8Array {
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text);
+  return encodeLatin1(text);
+}
+
+type EncodeFn = (text: string) => Uint8Array;
+
 const INIT = new Uint8Array([ESC, 0x40]);
 const CODEPAGE_LATIN1 = new Uint8Array([ESC, 0x74, 16]);
+// El V1s rechaza las páginas de un byte (CP1252/CP850): usa modo multibyte UTF-8.
+const UTF8_MODE = new Uint8Array([0x1c, 0x26, 0x1c, 0x43, 0xff]);
 const ALIGN_LEFT = new Uint8Array([ESC, 0x61, 0]);
 const ALIGN_CENTER = new Uint8Array([ESC, 0x61, 1]);
 const ALIGN_RIGHT = new Uint8Array([ESC, 0x61, 2]);
@@ -126,8 +136,8 @@ const SIZE_BIG = new Uint8Array([GS, 0x21, 0x22]);
 const CUT_PARTIAL = new Uint8Array([GS, 0x56, 1]);
 const LF = new Uint8Array([0x0a]);
 
-function line(text = ''): Uint8Array {
-  return concat(encodeText(text), LF);
+function line(text = '', encode: EncodeFn = encodeLatin1): Uint8Array {
+  return concat(encode(text), LF);
 }
 
 /** Columnas útiles según el ancho de papel (58 mm = 32, 80 mm = 42). */
@@ -137,20 +147,25 @@ function columnsFor(paperWidth: PaperWidth): number {
   return PAPER_COLUMNS[paperWidth] ?? PAPER_COLUMNS[80];
 }
 
-function dashes(width = 42): Uint8Array {
-  return line('-'.repeat(width));
+function dashes(width = 42, encode: EncodeFn = encodeLatin1): Uint8Array {
+  return line('-'.repeat(width), encode);
 }
 
 /** Fila etiqueta-izquierda / valor-derecha; si no cabe, el valor va en la línea siguiente. */
-function row(label: string, value: string, width = 42): Uint8Array {
+function row(
+  label: string,
+  value: string,
+  width = 42,
+  encode: EncodeFn = encodeLatin1
+): Uint8Array {
   const clean = (s: string) => s.replace(/[\r\n]+/g, ' ');
   const l = clean(label);
   const v = clean(value);
   const spaces = width - l.length - v.length;
-  if (spaces >= 1) return line(l + ' '.repeat(spaces) + v);
+  if (spaces >= 1) return line(l + ' '.repeat(spaces) + v, encode);
   // No cabe en una línea: etiqueta arriba y valor alineado a la derecha abajo.
   const pad = Math.max(0, width - v.length);
-  return concat(line(l), line(' '.repeat(pad) + v));
+  return concat(line(l, encode), line(' '.repeat(pad) + v, encode));
 }
 
 export interface EscPosTicket {
@@ -210,9 +225,18 @@ function formatEmision(iso?: string): string {
   }
 }
 
-export function buildEscPosReceipt(items: EscPosTicket[], paperWidth: PaperWidth = 80): Uint8Array {
+export function buildEscPosReceipt(
+  items: EscPosTicket[],
+  paperWidth: PaperWidth = 80,
+  cut = true,
+  encoding: 'latin1' | 'utf8' = 'latin1'
+): Uint8Array {
   const width = columnsFor(paperWidth);
-  const chunks: Uint8Array[] = [INIT, CODEPAGE_LATIN1];
+  const encode = encoding === 'utf8' ? encodeUtf8 : encodeLatin1;
+  const ln = (text = '') => line(text, encode);
+  const rule = (w = width) => dashes(w, encode);
+  const pair = (label: string, value: string) => row(label, value, width, encode);
+  const chunks: Uint8Array[] = [INIT, encoding === 'utf8' ? UTF8_MODE : CODEPAGE_LATIN1];
   for (const t of items) {
     const playLabel = t.playType ? capitalize(t.playType) : '';
     const drawTime = formatDrawTime(t.drawTime);
@@ -220,53 +244,53 @@ export function buildEscPosReceipt(items: EscPosTicket[], paperWidth: PaperWidth
       ALIGN_CENTER,
       BOLD_ON,
       SIZE_NORMAL,
-      line(`LOTERIA - ${t.lotteryName}`),
+      ln(`LOTERIA - ${t.lotteryName}`),
       BOLD_OFF,
-      dashes(width),
+      rule(),
       ALIGN_LEFT,
-      row('Ticket:', t.ticketNumber, width),
-      row('Loteria:', t.lotteryName, width),
-      row('Tipo:', playLabel, width),
-      dashes(width),
-      line('Numeros:'),
+      pair('Ticket:', t.ticketNumber),
+      pair('Loteria:', t.lotteryName),
+      pair('Tipo:', playLabel),
+      rule(),
+      ln('Numeros:'),
       ALIGN_CENTER,
       BOLD_ON,
       SIZE_BIG,
-      line(t.numbers),
+      ln(t.numbers),
       SIZE_NORMAL,
       BOLD_OFF,
       ALIGN_LEFT,
-      dashes(width)
+      rule()
     );
     // Monto a la derecha en negrita
     const amountStr = `RD$${Number(t.amount || 0).toFixed(2)}`;
-    chunks.push(ALIGN_RIGHT, BOLD_ON, line(`Monto:  ${amountStr}`), BOLD_OFF, ALIGN_LEFT);
+    chunks.push(ALIGN_RIGHT, BOLD_ON, ln(`Monto:  ${amountStr}`), BOLD_OFF, ALIGN_LEFT);
     chunks.push(
-      dashes(width),
+      rule(),
       ALIGN_CENTER,
       BOLD_ON,
-      line('Valido para:'),
+      ln('Valido para:'),
       BOLD_OFF,
-      line(longDate(t.drawDate)),
+      ln(longDate(t.drawDate)),
       BOLD_ON,
-      line(drawTime ? `${t.lotteryName} - ${drawTime}` : t.lotteryName),
+      ln(drawTime ? `${t.lotteryName} - ${drawTime}` : t.lotteryName),
       BOLD_OFF,
-      dashes(width),
-      line('Fecha emision:'),
-      line(formatEmision(t.soldAt)),
-      dashes(width),
+      rule(),
+      ln('Fecha emision:'),
+      ln(formatEmision(t.soldAt)),
+      rule(),
       BOLD_ON,
-      line('Revise su Ticket'),
-      line('BUENA SUERTE!'),
+      ln('Revise su Ticket'),
+      ln('BUENA SUERTE!'),
       BOLD_OFF,
-      line(''),
-      line('*** TICKET VALIDO ***'),
-      line(''),
-      line(''),
-      line('')
+      ln(''),
+      ln('*** TICKET VALIDO ***'),
+      ln(''),
+      ln(''),
+      ln('')
     );
   }
-  chunks.push(CUT_PARTIAL);
+  if (cut) chunks.push(CUT_PARTIAL);
   return concat(...chunks);
 }
 
@@ -427,7 +451,7 @@ export function printSunmi(items: EscPosTicket[], paperWidth: PaperWidth = 58): 
       new Error('Impresora SUNMI no disponible: abre la app Android en el terminal V1s')
     );
   }
-  const data = buildEscPosReceipt(items, paperWidth);
+  const data = buildEscPosReceipt(items, paperWidth, false, 'utf8');
   const base64 = toBase64(data);
   const requestId = `sunmi-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
