@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
@@ -45,56 +45,87 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
 
+  // Cierra el menú al cambiar de página.
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.pathname]);
+
+  // Con el menú abierto: bloquea el scroll de fondo y permite cerrar con Escape.
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSidebarOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [sidebarOpen]);
+
   const handleSignOut = async () => {
+    setSidebarOpen(false);
     await signOut();
     navigate('/login');
   };
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Mobile sidebar overlay */}
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
-
-      {/* Sidebar */}
-      <aside
+      {/* Fondo oscuro al abrir el menú en móvil */}
+      <div
         className={cn(
-          'fixed inset-y-0 left-0 z-50 w-64 transform bg-card border-r transition-transform duration-200 lg:translate-x-0',
+          'fixed inset-0 z-40 bg-black/60 transition-opacity duration-200 lg:hidden',
+          sidebarOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
+        )}
+        onClick={() => setSidebarOpen(false)}
+        aria-hidden="true"
+      />
+
+      {/* Menú lateral */}
+      <aside
+        id="app-sidebar"
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 flex w-64 max-w-[85vw] flex-col border-r bg-card shadow-2xl transition-transform duration-200 ease-out lg:w-64 lg:max-w-none lg:translate-x-0 lg:shadow-none',
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
-        <div className="flex h-16 items-center justify-between px-4 border-b">
-          <Link to="/" className="font-bold text-xl">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b px-4">
+          <Link
+            to="/"
+            className="text-xl font-bold tracking-tight"
+            onClick={() => setSidebarOpen(false)}
+          >
             Lotería
           </Link>
           <button
-            className="lg:hidden p-2"
+            type="button"
+            aria-label="Cerrar menú"
+            className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground lg:hidden"
             onClick={() => setSidebarOpen(false)}
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <nav className="flex flex-1 flex-col px-3 py-4 space-y-1 overflow-y-auto">
+        <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain px-3 py-4">
           {navigation.map((item) => {
             const isActive = location.pathname === item.href;
             return (
               <Link
                 key={item.name}
                 to={item.href}
+                aria-current={isActive ? 'page' : undefined}
                 className={cn(
-                  'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                  'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
                   isActive
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
                 )}
                 onClick={() => setSidebarOpen(false)}
               >
-                <item.icon className="h-5 w-5" />
+                <item.icon className="h-5 w-5 shrink-0" />
                 {item.name}
               </Link>
             );
@@ -103,7 +134,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           {(isAdmin || isSeller) && (
             <>
               <Separator className="my-4" />
-              <p className="px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Administración
               </p>
               {adminNavigation.map((item) => {
@@ -112,15 +143,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   <Link
                     key={item.name}
                     to={item.href}
+                    aria-current={isActive ? 'page' : undefined}
                     className={cn(
-                      'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                      'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
                       isActive
                         ? 'bg-primary text-primary-foreground'
                         : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
                     )}
                     onClick={() => setSidebarOpen(false)}
                   >
-                    <item.icon className="h-5 w-5" />
+                    <item.icon className="h-5 w-5 shrink-0" />
                     {item.name}
                   </Link>
                 );
@@ -129,15 +161,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           )}
         </nav>
 
-        <div className="p-3 border-t">
-          <div className="flex items-center gap-3 px-3 py-2">
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium truncate">{user?.user_metadata?.full_name || user?.username}</p>
-              <p className="text-xs text-muted-foreground truncate">@{user?.username}</p>
-            </div>
+        <div className="shrink-0 border-t p-4">
+          <div className="min-w-0 px-1 pb-3">
+            <p className="truncate text-sm font-semibold">
+              {user?.user_metadata?.full_name || user?.username}
+            </p>
+            <p className="truncate text-xs text-muted-foreground">@{user?.username}</p>
           </div>
           <Button
-            variant="ghost"
             className="w-full justify-start gap-3"
             onClick={handleSignOut}
           >
@@ -147,12 +178,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* Main content */}
+      {/* Contenido principal */}
       <div className="lg:pl-64">
-        {/* Top bar */}
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 px-4 lg:px-6">
+        {/* Barra superior */}
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-4 border-b bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 lg:px-6">
           <button
-            className="lg:hidden p-2"
+            type="button"
+            aria-label="Abrir menú"
+            aria-controls="app-sidebar"
+            aria-expanded={sidebarOpen}
+            className="rounded-lg p-2 transition-colors hover:bg-accent lg:hidden"
             onClick={() => setSidebarOpen(true)}
           >
             <Menu className="h-5 w-5" />
@@ -164,10 +199,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {/* Page content */}
-        <main className="p-4 lg:p-6">
-          {children}
-        </main>
+        {/* Contenido de la página */}
+        <main className="p-4 lg:p-6">{children}</main>
       </div>
     </div>
   );
