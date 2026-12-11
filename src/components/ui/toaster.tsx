@@ -9,9 +9,9 @@ export function Toaster() {
       {toasts.map((toast) => {
         const variantClasses =
           toast.variant === 'destructive'
-            ? 'border-red-300 bg-red-600 text-white'
+            ? 'border-[#fca5a5] bg-[#dc2626] text-white'
             : toast.variant === 'success'
-              ? 'border-emerald-300 bg-emerald-600 text-white'
+              ? 'border-[#6ee7b7] bg-[#059669] text-white'
               : 'border-border bg-popover text-popover-foreground';
 
         const Icon =

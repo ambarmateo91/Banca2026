@@ -69,7 +69,7 @@ export function Login() {
           {authError && (
             <div
               role="alert"
-              className="mb-4 flex items-start gap-2 rounded-md border border-red-400/70 bg-red-500/15 px-3 py-2 text-sm font-medium text-red-700 dark:text-red-300"
+              className="mb-4 flex items-start gap-2 rounded-md border border-[#fca5a5] bg-[#fef2f2] px-3 py-2 text-sm font-medium text-[#991b1b] dark:border-[#7f1d1d] dark:bg-[#450a0a] dark:text-[#fecaca]"
             >
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span className="min-w-0 break-words">{authError}</span>
@@ -89,7 +89,7 @@ export function Login() {
                 />
               </div>
               {errors.username && (
-                <p className="text-sm font-medium text-red-600 dark:text-red-400 flex items-center gap-1">
+                <p className="text-sm font-medium text-[#dc2626] dark:text-[#f87171] flex items-center gap-1">
                   <AlertCircle className="h-3 w-3" />
                   {errors.username.message}
                 </p>
@@ -117,7 +117,7 @@ export function Login() {
                 </button>
               </div>
               {errors.password && (
-                <p className="text-sm font-medium text-red-600 dark:text-red-400 flex items-center gap-1">
+                <p className="text-sm font-medium text-[#dc2626] dark:text-[#f87171] flex items-center gap-1">
                   <AlertCircle className="h-3 w-3" />
                   {errors.password.message}
                 </p>
