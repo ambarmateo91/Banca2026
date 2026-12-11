@@ -25,7 +25,7 @@ export const useAuthStore = create<AuthState>()(
       error: null,
 
       signIn: async (credentials) => {
-        set({ loading: true, error: null });
+        set({ error: null });
         try {
           const { user, session } = await authApi.login(credentials);
           set({ user, session, loading: false });
@@ -36,7 +36,7 @@ export const useAuthStore = create<AuthState>()(
       },
 
       signUp: async (data) => {
-        set({ loading: true, error: null });
+        set({ error: null });
         try {
           const { user, session } = await authApi.register(data);
           set({ user, session, loading: false });
